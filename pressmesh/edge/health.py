@@ -22,8 +22,10 @@ def bounds(db, state, at):
     if not state["readable"]:
         return {"saved": saved, "readable": 0, "next_expiry": None}
     row = db.execute(
-        "SELECT count(*) AS available,min(until) AS earliest FROM shelf WHERE released<=? AND until>?",
-        (at, at),
+        """SELECT count(*) AS available,min(COALESCE(valid_until,until)) AS earliest
+           FROM shelf WHERE released<=? AND until>? AND (valid_until IS NULL OR valid_until>?)
+             AND (hidden_until IS NULL OR hidden_until<=?)""",
+        (at, at, at, at),
     ).fetchone()
     return {"saved": saved, "readable": row["available"],
             "next_expiry": min(state["read_until"], row["earliest"]) if row["earliest"] is not None else None}

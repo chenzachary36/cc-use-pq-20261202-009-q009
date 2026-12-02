@@ -4,7 +4,7 @@ import time
 
 from ..format import Problem, canonical, fail, hash_of, number, parse
 from ..storage import unit
-from . import agenda, audit, delivery, distribution, editorial, evidence, planning, registry, workboard
+from . import agenda, audit, delivery, detour, distribution, editorial, evidence, planning, registry, workboard
 
 MUTATIONS = {
     "create-session": agenda.create,
@@ -14,12 +14,16 @@ MUTATIONS = {
     "draft": editorial.draft,
     "review": editorial.review,
     "retract": editorial.retract,
+    "open-detour": detour.opening,
+    "restore-detour": detour.restoring,
+    "terminate-detour": detour.terminated,
 }
 LOOKUPS = {
     "list-sessions": agenda.list_sessions,
     "list-subscriptions": agenda.list_subscriptions,
     "list-stories": editorial.listing,
     "view-story": editorial.view,
+    "list-detours": detour.listing,
     "channel-state": delivery.status,
     "activity": audit.listing,
     "desk-delivery": evidence.progress,

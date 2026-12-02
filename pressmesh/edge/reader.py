@@ -40,6 +40,10 @@ class Edge:
         with self.store.transaction() as db:
             return shelf.view(db, self.at(), self.config, raw)
 
+    def reminders(self, raw):
+        with self.store.transaction() as db:
+            return shelf.reminders(db, self.at(), self.config, raw)
+
     def check(self):
         from . import verify
         with self.store.transaction() as db:

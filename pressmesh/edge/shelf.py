@@ -1,7 +1,7 @@
-"""核对记者站本机已落盘位置、可读租期和撤回。"""
+"""核对记者站本机已落盘位置、可读租期和改线提醒。"""
 
 from .. import packet
-from ..format import ZERO, canonical, fail, fields, hash_of, hidden, ident, number, page, parse
+from ..format import ZERO, canonical, fail, hash_of, hidden, ident, number, parse, text
 
 
 def endpoint(db):
@@ -23,6 +23,7 @@ def apply(db, at, config, raw):
         db.execute("DELETE FROM endpoint")
         db.execute("DELETE FROM seen")
         db.execute("DELETE FROM shelf")
+        db.execute("DELETE FROM notices")
         db.execute("DELETE FROM packet_receipts")
         db.execute("INSERT INTO endpoint VALUES(?,?,0,?,?,0,0,0)", (code, epoch, ZERO, ZERO))
         state = endpoint(db)
@@ -66,13 +67,32 @@ def point(db, value):
 
 def project(db, item, seq):
     if item["kind"] == "hide":
-        db.execute("DELETE FROM shelf WHERE story=?", (item["story"],))
+        marked = item.get("expires", 0)
+        if marked:
+            db.execute("UPDATE shelf SET hidden_until=? WHERE story=?", (marked, item["story"]))
+        else:
+            db.execute("DELETE FROM shelf WHERE story=?", (item["story"],))
+        return
+    if item["kind"] == "notice":
+        db.execute(
+            """INSERT INTO notices(session,story,guide,kind,heading,seq) VALUES(?,?,?,?,?,?)
+               ON CONFLICT(session,guide,kind) DO UPDATE SET story=excluded.story,
+               heading=excluded.heading,seq=excluded.seq""",
+            (item["session"], item["story"], item["guide"], item["reason"], item["heading"], seq),
+        )
+        if item["reason"] in {"restore", "expired"}:
+            db.execute("DELETE FROM shelf WHERE story=?", (item["story"],))
+        if item["reason"] != "awaiting":
+            db.execute("DELETE FROM notices WHERE session=? AND kind='awaiting'", (item["session"],))
         return
     db.execute(
-        """INSERT INTO shelf VALUES(?,?,?,?,?,?,?,?)
+        """INSERT INTO shelf(story,session,revision,event,title,body,released,until,valid_until)
+           VALUES(?,?,?,?,?,?,?,?,?)
            ON CONFLICT(story) DO UPDATE SET session=excluded.session,revision=excluded.revision,event=excluded.event,
-           title=excluded.title,body=excluded.body,released=excluded.released,until=excluded.until""",
-        (item["story"], item["session"], item["revision"], seq, item["title"], item["body"], item["released"], item["until"]),
+           title=excluded.title,body=excluded.body,released=excluded.released,until=excluded.until,
+           valid_until=excluded.valid_until,hidden_until=NULL""",
+        (item["story"], item["session"], item["revision"], seq, item["title"], item["body"],
+         item["released"], item["until"], item["expires"]),
     )
 
 
@@ -95,26 +115,47 @@ def check_config(db, config):
 
 def listing(db, at, config, raw):
     check_config(db, config)
+    from ..format import fields, page
     fields(raw, optional=("session", "after", "limit"))
     state = status(db, at)
     if not state["readable"]:
         fail("read_paused", "请获取最新已完整同步的投递批次")
     cursor, size = page(raw)
-    conditions, args = ["story>?", "released<=?", "until>?"], [cursor, at, at]
+    conditions = ["story>?", "released<=?", "until>?", "(valid_until IS NULL OR valid_until>?)",
+                  "(hidden_until IS NULL OR hidden_until<=?)"]
+    args = [cursor, at, at, at, at]
     if "session" in raw:
         conditions.append("session=?")
         args.append(ident(raw["session"]))
-    rows = db.execute(f"SELECT * FROM shelf WHERE {' AND '.join(conditions)} ORDER BY story LIMIT ?", (*args, size + 1)).fetchall()
+    rows = db.execute(f"SELECT * FROM shelf WHERE {' AND '.join(conditions)} ORDER BY story LIMIT ?",
+                      (*args, size + 1)).fetchall()
     return {"items": [{k: r[k] for k in ("story", "session", "title", "revision", "released")} for r in rows[:size]],
             "next": rows[size - 1]["story"] if len(rows) > size else None}
 
 
 def view(db, at, config, raw):
+    from ..format import fields
     check_config(db, config)
     fields(raw, ("story",))
     if not status(db, at)["readable"]:
         fail("read_paused", "请获取最新已完整同步的投递批次")
-    row = db.execute("SELECT * FROM shelf WHERE story=? AND released<=? AND until>?", (ident(raw["story"]), at, at)).fetchone()
+    row = db.execute(
+        "SELECT * FROM shelf WHERE story=? AND released<=? AND until>?"
+        " AND (valid_until IS NULL OR valid_until>?) AND (hidden_until IS NULL OR hidden_until<=?)",
+        (ident(raw["story"]), at, at, at, at)).fetchone()
     if row is None:
         hidden()
     return dict(row)
+
+
+def reminders(db, at, config, raw):
+    from ..format import fields
+    check_config(db, config)
+    fields(raw, optional=("session",))
+    state = status(db, at)
+    if not state["readable"]:
+        fail("read_paused", "请获取最新已完整同步的投递批次")
+    rows = db.execute("SELECT * FROM notices WHERE session=? ORDER BY seq",
+                      (ident(raw["session"]),)) if "session" in raw else \
+        db.execute("SELECT * FROM notices ORDER BY seq")
+    return {"items": [{k: r[k] for k in ("session", "story", "guide", "kind", "heading")} for r in rows]}

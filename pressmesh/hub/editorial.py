@@ -93,6 +93,33 @@ def activate(db, at, audit):
     return len(due)
 
 
+def mark_live(db, code, at, audit):
+    row = story(db, code)
+    if row["live"] is not None and row["state"] != "retracted" and row["state"] != "live":
+        db.execute("UPDATE stories SET state='live' WHERE code=?", (code,))
+        audit.append(db, at, "scheduler", "revision_live", code, {"revision": row["live"]})
+
+
+def settle(db, at, audit):
+    """到期即结束改线；活跃包失去本站许可不擅自改回，由路由层按原指引判断。"""
+    count = 0
+    for row in db.execute("SELECT * FROM detours WHERE state IN ('pending','active')").fetchall():
+        if row["state"] == "pending" and row["starts"] <= at < row["ends"]:
+            mark_live(db, row["temporary"], at, audit)
+            db.execute("UPDATE detours SET state='active' WHERE code=?", (row["code"],))
+            audit.append(db, at, "scheduler", "detour_activated", row["code"], {"temporary": row["temporary"]})
+            count += 1
+        elif at >= row["ends"]:
+            finish(db, at, audit, row, "expired")
+            count += 1
+    return count
+
+
+def finish(db, at, audit, row, state):
+    db.execute("UPDATE detours SET state=?,closed=?,restore_at=? WHERE code=?", (state, at, at, row["code"]))
+    audit.append(db, at, "scheduler", "detour_" + state, row["code"], {"session": row["session"]})
+
+
 def retract(db, person, at, raw, audit):
     require(person, "reviewer")
     fields(raw, ("story", "reason"))

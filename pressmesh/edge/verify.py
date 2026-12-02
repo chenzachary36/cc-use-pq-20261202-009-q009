@@ -61,9 +61,27 @@ def inspect(db, config):
             value = frame["item"]
             if value is not None:
                 if value["kind"] == "hide":
-                    expected.pop(value["story"], None)
+                    if value.get("expires", 0) and value["story"] in expected and value["expires"] > expected[value["story"]]["event"]:
+                        expected[value["story"]]["hidden_until"] = value["expires"]
+                    else:
+                        expected.pop(value["story"], None)
+                elif value["kind"] == "notice":
+                    if value["reason"] in {"restore", "expired"}:
+                        expected.pop(value["story"], None)
+                elif value["kind"] == "detour":
+                    expected[value["story"]] = {
+                        "story": value["story"], "session": value["session"], "revision": 1,
+                        "event": row["seq"], "title": value["title"], "body": value["body"],
+                        "released": value["released"], "until": value["until"],
+                        "valid_until": value["expires"], "hidden_until": None,
+                    }
                 else:
-                    expected[value["story"]] = {k: v for k, v in value.items() if k != "kind"} | {"event": row["seq"]}
+                    expected[value["story"]] = {
+                        "story": value["story"], "session": value["session"], "revision": value["revision"],
+                        "event": row["seq"], "title": value["title"], "body": value["body"],
+                        "released": value["released"], "until": value["until"],
+                        "valid_until": value["expires"], "hidden_until": None,
+                    }
         except (Problem, TypeError, KeyError):
             issues.append({"seq": row["seq"], "reason": "payload"})
         parent, last = row["digest"], row["seq"]

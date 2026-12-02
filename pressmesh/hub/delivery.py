@@ -77,10 +77,12 @@ def recover(db, node, at, raw, retry):
 
 
 def frames(db, node, rows, flow):
+    sessions = {row["seq"]: parse(row["event"])["item"].get("session") for row in rows}
     result = []
     for row in rows:
         full = parse(row["event"])
-        allow = distribution.visible_event(db, node, full["item"], row["seq"])
+        allow = distribution.visible_event(db, dict(node) | {"_session": sessions[row["seq"]]},
+                                           full["item"], row["seq"])
         result.append({"link": full["link"], "item": allow})
     through = rows[-1]["seq"] if rows else flow["ack"]
     head = rows[-1]["digest"] if rows else flow["ack_hash"]

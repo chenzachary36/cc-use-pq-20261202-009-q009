@@ -2,11 +2,15 @@
 
 import secrets
 
-from .format import ZERO, choose, digest, fail, fields, hash_of, ident, match, number, sign, text, MAX_SEQ
+from .format import (
+    ZERO, boolean, choose, digest, fail, fields, hash_of, ident, match, number, sign, text, MAX_SEQ,
+)
 
 MAX_BATCH = 18
 LEASE = 300
 SKEW = 30
+KINDS = {"show", "hide", "detour", "notice"}
+NOTICES = {"restore", "expired", "awaiting"}
 
 
 def envelope(key, purpose, value):
@@ -56,17 +60,41 @@ def item(value):
         return
     if not isinstance(value, dict):
         fail("fields", "投递内容须为对象")
-    kind = choose(value.get("kind"), {"show", "hide"}, "变更类型")
-    base_fields = ("kind", "story", "revision")
-    fields(value, base_fields + ("session", "title", "body", "released", "until") if kind == "show" else base_fields)
-    ident(value["story"])
-    number(value["revision"], "版本", 1, MAX_SEQ)
+    kind = choose(value.get("kind"), KINDS, "变更类型")
     if kind == "show":
-        ident(value["session"])
+        fields(value, ("kind", "story", "revision", "session", "title", "body", "released", "until", "expires"))
+        number(value["revision"], "版本", 1, MAX_SEQ)
         text(value["title"], "标题", 120)
         text(value["body"], "正文", 3200)
         released = number(value["released"], "发布时间")
         number(value["until"], "授予截止", released + 1)
+        number(value["expires"], "停显时刻", released + 1)
+    elif kind == "hide":
+        fields(value, ("kind", "story", "revision"), ("expires",))
+        number(value["revision"], "版本", 1, MAX_SEQ)
+        if "expires" in value:
+            number(value["expires"], "停显时刻")
+    elif kind == "detour":
+        fields(value, ("kind", "session", "story", "guide", "title", "body",
+                       "revision", "released", "until", "expires", "resume"))
+        ident(value["session"])
+        ident(value["story"], "指引")
+        ident(value["guide"], "改线指引")
+        text(value["title"], "标题", 120)
+        text(value["body"], "正文", 3200)
+        number(value["revision"], "版本", 1, MAX_SEQ)
+        boolean(value["resume"])
+        released = number(value["released"], "发布时间")
+        number(value["until"], "授予截止", released + 1)
+        number(value["expires"], "停显时刻", released + 1)
+    else:
+        fields(value, ("kind", "session", "story", "guide", "reason", "at", "heading"))
+        ident(value["session"])
+        ident(value["story"], "指引")
+        ident(value["guide"], "改线指引")
+        choose(value["reason"], NOTICES, "提醒原因")
+        text(value["heading"], "提醒标题", 240)
+        number(value["at"], "提醒时刻")
 
 
 def frame(raw):
@@ -102,7 +130,7 @@ def batch(key, raw, at):
         proof = frame(entry)
         if entry["link"]["sequence"] != offset or entry["link"]["previous"] != parent:
             fail("batch_chain", "批内链路不连续")
-        if entry["item"] is not None and entry["item"]["kind"] == "show" and (
+        if entry["item"] is not None and entry["item"]["kind"] in {"show", "detour"} and (
             entry["item"]["released"] > value["at"] or entry["item"]["until"] <= value["at"]
         ):
             fail("batch_window", "该正文在签收文件产生时没有有效刊发权")

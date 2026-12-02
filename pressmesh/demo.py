@@ -83,6 +83,7 @@ def scenario(flow, media, guests):
               "延迟收件仍取得了无权材料")
     sent, acked = flow.pull(media)
     assertion(acked["advanced"] and media.read({"story": "field-note"})["revision"] == 2, "更正未取得实收")
+    detour(flow, media, guests)
     flow.ask("reviewer", "retract", {"story": "field-note", "reason": "合成场次取消"})
     flow.pull(media)
     report = flow.hub.check()
@@ -94,7 +95,27 @@ def scenario(flow, media, guests):
     else:
         raise RuntimeError("已撤回简报仍在可读架")
     return {"embargo_held": True, "corrected_revision": 2, "guest_redacted": True,
-            "withdrawn": True, "through": sent["value"]["through"], "counts": report["counts"]}
+            "detour_restored": True, "withdrawn": True, "through": sent["value"]["through"],
+            "counts": report["counts"]}
+
+
+def detour(flow, media, guests):
+    flow.draft("alternate-note", "临时集合点：侧门岗亭", ["press", "guests"], flow.clock.now)
+    flow.ask("editor", "open-detour", {
+        "detour": "route-change", "session": "field-visit", "base": "field-note",
+        "temporary": "alternate-note", "point": "侧门岗亭",
+        "starts": flow.clock.now, "ends": flow.clock.now + 60, "resume": "original"})
+    flow.pull(media)
+    assertion([row["story"] for row in media.list({})["items"]] == ["alternate-note"],
+              "改线期间出现了两份并列指引")
+    flow.ask("reviewer", "restore-detour", {"detour": "route-change", "mode": "original"})
+    flow.pull(media)
+    flow.pull(guests)
+    guidance = media.reminders({})["items"]
+    assertion([row["kind"] for row in guidance] == ["restore"] and "侧门岗亭" in guidance[0]["heading"],
+              "实际收到临时指引的站没有明确的停用提醒")
+    assertion([row["story"] for row in media.list({})["items"]] == ["field-note"], "恢复后未回到原集合点")
+    assertion(guests.reminders({})["items"] == [], "未取过临时指引的站收到了多余提醒")
 
 
 def demo():

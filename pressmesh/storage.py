@@ -42,6 +42,19 @@ CREATE TABLE projection(
  desk TEXT NOT NULL REFERENCES desks(code), story TEXT NOT NULL REFERENCES stories(code),
  revision INTEGER NOT NULL, visible INTEGER NOT NULL, event INTEGER NOT NULL, until INTEGER, PRIMARY KEY(desk,story)
 );
+CREATE TABLE detours(
+ code TEXT PRIMARY KEY, session TEXT NOT NULL REFERENCES sessions(code),
+ base TEXT NOT NULL REFERENCES stories(code), temporary TEXT NOT NULL REFERENCES stories(code),
+ point TEXT NOT NULL,
+ starts INTEGER NOT NULL, ends INTEGER NOT NULL, resume TEXT NOT NULL,
+ state TEXT NOT NULL, restore_mode TEXT, restore_story TEXT REFERENCES stories(code),
+ restore_at INTEGER, reason TEXT, opened INTEGER NOT NULL, closed INTEGER
+);
+CREATE INDEX detour_session ON detours(session,opened);
+CREATE TABLE detour_notices(
+ detour TEXT NOT NULL REFERENCES detours(code), desk TEXT NOT NULL REFERENCES desks(code),
+ kind TEXT NOT NULL, event INTEGER NOT NULL, PRIMARY KEY(detour,desk,kind)
+);
 CREATE TABLE channels(
  desk TEXT NOT NULL REFERENCES desks(code), epoch INTEGER NOT NULL, tip INTEGER NOT NULL DEFAULT 0, head TEXT NOT NULL,
  ack INTEGER NOT NULL DEFAULT 0, ack_hash TEXT NOT NULL, serial INTEGER NOT NULL DEFAULT 0, PRIMARY KEY(desk,epoch)
@@ -85,9 +98,14 @@ CREATE TABLE endpoint(code TEXT PRIMARY KEY, epoch INTEGER NOT NULL, high INTEGE
 CREATE TABLE seen(seq INTEGER PRIMARY KEY, digest TEXT NOT NULL, item BLOB NOT NULL);
 CREATE TABLE shelf(
  story TEXT PRIMARY KEY, session TEXT NOT NULL, revision INTEGER NOT NULL, event INTEGER NOT NULL,
- title TEXT NOT NULL, body TEXT NOT NULL, released INTEGER NOT NULL, until INTEGER NOT NULL
+ title TEXT NOT NULL, body TEXT NOT NULL, released INTEGER NOT NULL, until INTEGER NOT NULL,
+ valid_until INTEGER, hidden_until INTEGER
 );
 CREATE INDEX shelf_session ON shelf(session,story);
+CREATE TABLE notices(
+ session TEXT NOT NULL, story TEXT NOT NULL, guide TEXT NOT NULL, kind TEXT NOT NULL,
+ heading TEXT NOT NULL, seq INTEGER NOT NULL, PRIMARY KEY(session,guide,kind)
+);
 CREATE TABLE packet_receipts(
  checksum TEXT PRIMARY KEY, through INTEGER NOT NULL, packet_at INTEGER NOT NULL, result BLOB NOT NULL, dispatched BLOB NOT NULL, reported INTEGER NOT NULL DEFAULT 0
 );

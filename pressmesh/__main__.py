@@ -98,6 +98,8 @@ def edge_options(commands):
     read = actions.add_parser("read")
     read.add_argument("story")
     read.add_argument("output", type=Path)
+    reminders = actions.add_parser("reminders")
+    reminders.add_argument("--session")
 
 
 def handle_hub(args):
@@ -155,6 +157,8 @@ def handle_edge(args):
     if args.action == "list":
         preferred = {key: getattr(args, key) for key in ("session", "after", "limit") if getattr(args, key) is not None}
         return edge.list(preferred)
+    if args.action == "reminders":
+        return edge.reminders({"session": args.session} if args.session is not None else {})
     files.reserve(args.output)
     if args.action == "request":
         result = edge.request(args.limit)

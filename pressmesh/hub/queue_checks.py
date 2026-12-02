@@ -17,7 +17,7 @@ def reviews(db):
     for row in entries:
         entire = parse(row["event"])
         payload = entire["item"]
-        if payload["kind"] != "show":
+        if payload["kind"] in {"hide", "notice"}:
             continue
         story = db.execute("SELECT session FROM stories WHERE code=?", (payload["story"],)).fetchone()
         source = editorial.revision(db, payload["story"], payload["revision"])

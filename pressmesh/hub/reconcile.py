@@ -121,7 +121,10 @@ def projections(db):
         expected = {}
         for row in db.execute("SELECT * FROM queue WHERE desk=? AND epoch=? ORDER BY seq", (code, node["epoch"])):
             item = parse(row["event"])["item"]
-            expected[item["story"]] = (item["revision"], int(item["kind"] == "show"), row["seq"], item.get("until"))
+            if item["kind"] == "notice":
+                continue
+            expected[item["story"]] = (item["revision"], int(item["kind"] in {"show", "detour"}),
+                                       row["seq"], item.get("expires") or 0)
         present = {row["story"]: (row["revision"], row["visible"], row["event"], row["until"])
                    for row in db.execute("SELECT * FROM projection WHERE desk=?", (code,))}
         if expected != present:
